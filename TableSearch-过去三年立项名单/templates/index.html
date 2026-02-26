@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF/Excel 表格关键词检索工具</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- 顶部标题 -->
+        <header class="header">
+            <h1>PDF/Excel 表格关键词检索工具</h1>
+            <p class="subtitle">支持上传PDF/Excel文件，按关键词检索并导出结果</p>
+        </header>
+
+        <!-- 文件上传区域 -->
+        <section class="upload-section">
+            <h2>文件上传</h2>
+            <div class="upload-area" id="uploadArea">
+                <input type="file" id="fileInput" multiple accept=".pdf,.xlsx,.xls" hidden>
+                <div class="upload-content">
+                    <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="17 8 12 3 7 8"/>
+                        <line x1="12" y1="3" x2="12" y2="15"/>
+                    </svg>
+                    <p>点击选择文件或拖拽文件到此处</p>
+                    <p class="upload-hint">支持 .pdf, .xlsx, .xls 格式，最多20个文件</p>
+                </div>
+            </div>
+            <div class="upload-actions">
+                <button class="btn btn-primary" id="uploadBtn">上传文件</button>
+                <button class="btn btn-secondary" id="clearBtn">清空缓存</button>
+            </div>
+        </section>
+
+        <!-- 已处理文件列表 -->
+        <section class="files-section" id="filesSection" style="display: none;">
+            <h2>已处理文件</h2>
+            <div class="files-list" id="filesList"></div>
+        </section>
+
+        <!-- 检索区域 -->
+        <section class="search-section">
+            <h2>关键词检索</h2>
+            <div class="search-box">
+                <input type="text" id="keywordInput" placeholder="请输入关键词..." class="search-input">
+                <button class="btn btn-primary" id="searchBtn">检索</button>
+            </div>
+        </section>
+
+        <!-- 结果展示区域 -->
+        <section class="results-section" id="resultsSection" style="display: none;">
+            <div class="results-header">
+                <h2>检索结果</h2>
+                <div class="results-actions">
+                    <span class="results-count" id="resultsCount">共 0 条结果</span>
+                    <button class="btn btn-success" id="exportBtn">导出Excel</button>
+                </div>
+            </div>
+            <div class="table-container">
+                <table class="results-table" id="resultsTable">
+                    <thead>
+                        <tr>
+                            <th>序号</th>
+                            <th>课题名称</th>
+                            <th>姓名</th>
+                            <th>工作单位</th>
+                            <th>项目类别</th>
+                            <th>所在学科</th>
+                            <th>文件来源</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resultsBody">
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 提示信息 -->
+        <div class="toast" id="toast"></div>
+    </div>
+
+    <script>
+        // DOM 元素
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const filesSection = document.getElementById('filesSection');
+        const filesList = document.getElementById('filesList');
+        const keywordInput = document.getElementById('keywordInput');
+        const searchBtn = document.getElementById('searchBtn');
+        const resultsSection = document.getElementById('resultsSection');
+        const resultsCount = document.getElementById('resultsCount');
+        const resultsBody = document.getElementById('resultsBody');
+        const exportBtn = document.getElementById('exportBtn');
+        const toast = document.getElementById('toast');
+
+        let currentResults = [];
+
+        // 显示提示信息
+        function showToast(message, type = 'info') {
+            toast.textContent = message;
+            toast.className = 'toast ' + type;
+            toast.classList.add('show');
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+
+        // 文件上传点击
+        uploadArea.addEventListener('click', () => fileInput.click());
+        uploadBtn.addEventListener('click', () => fileInput.click());
+
+        // 拖拽上传
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                fileInput.files = files;
+                uploadFiles();
+            }
+        });
+
+        // 选择文件后上传
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length > 0) {
+                uploadFiles();
+            }
+        });
+
+        // 上传文件
+        async function uploadFiles() {
+            const files = fileInput.files;
+            if (files.length === 0) return;
+
+            if (files.length > 20) {
+                showToast('最多只能上传20个文件', 'error');
+                return;
+            }
+
+            const formData = new FormData();
+            for (let i = 0; i < files.length; i++) {
+                formData.append('files[]', files[i]);
+            }
+
+            try {
+                const response = await fetch('/api/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast(`成功处理 ${result.total_files} 个文件`, 'success');
+                    updateFilesList();
+                } else {
+                    showToast(result.message || '上传失败', 'error');
+                }
+            } catch (error) {
+                showToast('上传失败: ' + error.message, 'error');
+            }
+
+            // 清空文件输入
+            fileInput.value = '';
+        }
+
+        // 更新已处理文件列表
+        async function updateFilesList() {
+            try {
+                const response = await fetch('/api/cache');
+                const result = await response.json();
+
+                if (result.success && result.files.length > 0) {
+                    filesSection.style.display = 'block';
+                    filesList.innerHTML = result.files.map(f => `
+                        <div class="file-item">
+                            <span class="file-name">${f.name}</span>
+                            <span class="file-rows">${f.rows} 条记录</span>
+                        </div>
+                    `).join('');
+                } else {
+                    filesSection.style.display = 'none';
+                }
+            } catch (error) {
+                console.error('获取文件列表失败:', error);
+            }
+        }
+
+        // 清空缓存
+        clearBtn.addEventListener('click', async () => {
+            if (!confirm('确定要清空所有缓存吗？')) return;
+
+            try {
+                const response = await fetch('/api/clear', { method: 'POST' });
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast('缓存已清空', 'success');
+                    filesSection.style.display = 'none';
+                    resultsSection.style.display = 'none';
+                    currentResults = [];
+                } else {
+                    showToast(result.message || '清空失败', 'error');
+                }
+            } catch (error) {
+                showToast('清空失败: ' + error.message, 'error');
+            }
+        });
+
+        // 搜索
+        searchBtn.addEventListener('click', performSearch);
+        keywordInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                performSearch();
+            }
+        });
+
+        async function performSearch() {
+            const keyword = keywordInput.value.trim();
+
+            if (!keyword) {
+                showToast('请输入关键词', 'warning');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/search', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ keyword })
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    currentResults = result.results;
+                    resultsCount.textContent = `共 ${result.count} 条结果`;
+                    renderResults(result.results);
+                    resultsSection.style.display = 'block';
+                } else {
+                    showToast(result.message || '检索失败', 'error');
+                }
+            } catch (error) {
+                showToast('检索失败: ' + error.message, 'error');
+            }
+        }
+
+        // 渲染结果
+        function renderResults(results) {
+            if (results.length === 0) {
+                resultsBody.innerHTML = '<tr><td colspan="6" class="no-data">未找到匹配数据</td></tr>';
+                return;
+            }
+
+            resultsBody.innerHTML = results.map((row, index) => `
+                <tr>
+                    <td>${row['序号'] || index + 1}</td>
+                    <td>${row['课题名称'] || '-'}</td>
+                    <td>${row['姓名'] || '-'}</td>
+                    <td>${row['工作单位'] || '-'}</td>
+                    <td>${row['项目类别'] || '-'}</td>
+                    <td>${row['所在学科'] || '-'}</td>
+                    <td>${row['文件来源'] || '-'}</td>
+                </tr>
+            `).join('');
+        }
+
+        // 导出
+        exportBtn.addEventListener('click', async () => {
+            if (currentResults.length === 0) {
+                showToast('没有可导出的数据', 'warning');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/export', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ results: currentResults })
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    window.location.href = result.url;
+                    showToast('导出成功', 'success');
+                } else {
+                    showToast(result.message || '导出失败', 'error');
+                }
+            } catch (error) {
+                showToast('导出失败: ' + error.message, 'error');
+            }
+        });
+
+        // 初始化加载已处理文件列表
+        updateFilesList();
+    </script>
+</body>
+</html>
